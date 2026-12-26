@@ -9,13 +9,13 @@
 #   noeviction` prevents silent BullMQ key drops. MySQL reconcilers recover from
 #   complete Redis wipes automatically.
 # - External Free MySQL 8.4 database (NOT native on Render) — set DB_HOST,
-#   DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, DB_SSL=true (and DB_SSL_CA if needed).
+#   DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, DB_SSL=true.
 #
 # Free-tier limits to keep in mind:
 # - Web service spins down after 15 min without inbound HTTP requests (~1 min cold start).
 # - Render Key Value Free wipes all keys on restart; riders recover on next 5s ping,
 #   and MySQL `reconcileOrphanReadyOrders` / `reconcileStalePendingOffers` rebuild queues.
-# - Keep DB_POOL_SIZE=5 and WORKER_CONCURRENCY=5 to stay comfortable on 512 MB RAM / 0.1 CPU.
+# - Keep DB_POOL_SIZE=3 and WORKER_CONCURRENCY=5 to stay comfortable on 512 MB RAM / 0.1 CPU.
 
 services:
   - type: keyvalue
@@ -39,21 +39,19 @@ services:
       - key: DB_HOST
         sync: false
       - key: DB_PORT
-        value: "3306"
+        value: "3308"
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD
         sync: false
       - key: DB_NAME
-        value: tomato_live
+        value: tomato_live_d95d331b09
       - key: DB_POOL_SIZE
-        value: "5"
+        value: "3"
       - key: DB_SSL
         value: "true"
       - key: DB_SSL_REJECT_UNAUTHORIZED
         value: "true"
-      - key: DB_SSL_CA
-        sync: false
       - key: REDIS_URL
         fromService:
           type: keyvalue
