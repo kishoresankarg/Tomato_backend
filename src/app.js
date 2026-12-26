@@ -57,6 +57,16 @@ function createApp() {
     keyFn: (req) => req.params?.id || req.ip || 'unknown',
   });
 
+  // Root operational endpoint
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      project: 'Tomato Live',
+      status: 'running',
+      message: 'Tomato Live Backend API is operational',
+      health: '/api/health',
+    });
+  });
+
   // API routes
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authLimiter, authRoutes);
