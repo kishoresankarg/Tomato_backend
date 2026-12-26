@@ -1,0 +1,89 @@
+# Strictly ₹0 Render deployment blueprint (NOT deployed automatically).
+#
+# Architecture:
+# - Single Render Free Web Service (`tomato-live-backend`) running Express API +
+#   in-process async BullMQ dispatch/timeout workers + MySQL outbox relay +
+#   Redis-loss reconcilers (dispatch still NEVER runs inside HTTP handlers).
+# - Render Free Key Value (`tomato-redis`) — Valkey/Redis-compatible, 25 MB RAM,
+#   50 max connections, NO disk persistence (in-memory only). `maxmemoryPolicy:
+#   noeviction` prevents silent BullMQ key drops. MySQL reconcilers recover from
+#   complete Redis wipes automatically.
+# - External Free MySQL 8.4 database (NOT native on Render) — set DB_HOST,
+#   DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, DB_SSL=true (and DB_SSL_CA if needed).
+#
+# Free-tier limits to keep in mind:
+# - Web service spins down after 15 min without inbound HTTP requests (~1 min cold start).
+# - Render Key Value Free wipes all keys on restart; riders recover on next 5s ping,
+#   and MySQL `reconcileOrphanReadyOrders` / `reconcileStalePendingOffers` rebuild queues.
+# - Keep DB_POOL_SIZE=5 and WORKER_CONCURRENCY=5 to stay comfortable on 512 MB RAM / 0.1 CPU.
+
+services:
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: tomato-live-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: tomato_live
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_REJECT_UNAUTHORIZED
+        value: "true"
+      - key: DB_SSL_CA
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: AUTO_ACCEPT_ON_PAYMENT
+        value: "true"
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: OFFER_TIMEOUT_MS
+        value: "30000"
+      - key: OUTBOX_POLL_MS
+        value: "2000"
+      - key: ENABLE_BATCHING
+        value: "true"
+      - key: ENABLE_SURGE_ASSIGNMENT
+        value: "true"
+      - key: ENABLE_RATE_LIMIT
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      - key: START_WORKERS
+        value: "true"
+      - key: WORKER_CONCURRENCY
+        value: "5"
+      - key: AUTO_MIGRATE
+        value: "true"
