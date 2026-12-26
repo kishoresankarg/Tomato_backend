@@ -118,7 +118,7 @@ Every error returns:
 3. **Surge-aware rider assignment** (`src/services/surgeService.js`, `src/routes/opsRoutes.js`): Computes live demand/supply ratio (`READY` unassigned orders vs online spare-capacity riders), stamps `surge_multiplier` (`1.0`–`2.0`) on dispatch offers, expands search radius to `DISPATCH_MAX_RADIUS_KM` during surge, and favors riders with greater spare capacity.
 
 ## Full Architecture & Technical Walkthrough
-See [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for the sequence diagram, complete MySQL 8.4 table constraints, interview Q&A, and the requirement-by-requirement compliance matrix.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system architecture, request/dispatch/SSE/webhook/AI flows, data model, and engineering trade-offs, and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for interview walkthrough notes and the compliance matrix.
 
 ## Testing & Verification Results (Actual Local Runs)
 
@@ -225,6 +225,46 @@ gh repo create tomato-live-backend --public --source=. --remote=origin --push
 - **15-minute inactivity spin-down (~1 min cold start)**: Render Free web services sleep after 15 minutes without inbound HTTP requests (SSE server-to-client streams alone do not reset the timer), interrupting open SSE streams and pausing background workers until the next request.
 - **In-memory-only Redis (`25 MB` RAM, `50` connections, no persistence)**: Render Free Key Value wipes all keys on restart. On restart, riders re-register in `riders:geo` on their next 5s ping, and `reconcileOrphanReadyOrders` + `reconcileStalePendingOffers` rebuild lost BullMQ dispatch/timeout jobs from MySQL within 10s.
 - **No horizontal scaling on Free**: Running Express + BullMQ workers in one container keeps cost at ₹0 while preserving async dispatch (never inside HTTP handlers), but throughput is bounded by 512 MB RAM / 0.1 CPU.
+
+## Test Actors, Registration & Login (For Evaluators)
+
+No static test user accounts are pre-seeded in the database. Evaluators and local testers create actors dynamically using either the evaluation hook or the standard auth endpoints:
+
+1. **Automated Eval Hook (`ENABLE_EVAL_HOOKS=true`)**:
+   - `POST /api/eval/actors` creates fresh riders, restaurants, and customers near a coordinate and returns ready-to-use JWTs:
+   ```json
+   {
+     "riders": 5,
+     "restaurants": 1,
+     "customers": 2,
+     "near": { "lat": 12.9716, "lng": 77.5946 },
+     "rider_capacity": 2
+   }
+   ```
+   - Returns `201`: `{"riders": [{"id", "token", "capacity"}], "restaurants": [{"id", "token"}], "customers": [{"id", "token"}]}`.
+
+2. **Standard Registration & Login**:
+   - **Register** (`POST /api/auth/register`) with `role` set to `customer`, `restaurant`, or `rider` (public `admin` self-registration is blocked):
+     ```json
+     {
+       "email": "customer1@example.com",
+       "password": "password123",
+       "name": "Alice",
+       "role": "customer"
+     }
+     ```
+     *(For `restaurant`, include `"restaurant": {"name": "Kitchen", "lat": 12.9716, "lng": 77.5946}`; for `rider`, optionally include `"rider_capacity": 2`.)*
+   - **Login** (`POST /api/auth/login`) with `{"email", "password"}` returns `{"token", "user"}`.
+   - Pass the JWT in `Authorization: Bearer <token>` (or `?token=<jwt>` for `GET /api/orders/:id/track` SSE clients).
+
+## AI Usage Log
+
+This project was developed with AI coding assistance (Antigravity / Gemini models) alongside human architecture decisions, credential/infrastructure setup, and manual review:
+
+- **Planning & Scaffolding**: Used AI assistance to structure the Express.js (CommonJS) modules, MySQL 8.4 DDL (`src/db/schema.sql`), Zod validation schemas, OpenAPI 3.0 specification (`src/docs/openapi.js`), and Jest/Supertest suites.
+- **Concurrency & Reliability Engineering**: Iterated with AI assistance on canonical row-locking order (`orders -> riders -> dispatch_offers`), the generated `accepted_order_lock` unique column, the transactional `outbox_events` relay (`FOR UPDATE SKIP LOCKED`), fail-fast Redis/BullMQ timeouts, and `reconcileOrphanReadyOrders()` for Redis data-loss recovery.
+- **Debugging & Verification**: Used AI assistance to diagnose issues surfaced by real test/stress runs — including blocking public `admin` registration, preventing burst-dispatch single-rider pileups, fixing shared-IP rate limiting (`defaultKeyFn` via JWT `sub`), and configuring strict TLS for Filess.io MySQL 8.4.
+- **Human Verification & Ownership**: All claims, test metrics, and database/API behaviors were verified by executing real migrations, unit/integration tests (`npm test`), the 200/300-order simulator (`scripts/simulator.js`), Redis restart/wipe chaos tests, and cloud MySQL connectivity checks against live MySQL 8.4 and Redis 7 instances.
 
 ## Commands
 ```bash
