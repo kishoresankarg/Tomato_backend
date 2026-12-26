@@ -47,10 +47,25 @@ async function updateRiderLocation(riderId, { lat, lng, heading = null, speed = 
  */
 async function getRiderLocation(riderId, { allowStale = false } = {}) {
   const redis = getRedisClient();
-  const [score, meta] = await Promise.all([
-    redis.zscore(LAST_SEEN_KEY, riderId),
-    redis.hgetall(getMetaKey(riderId)),
-  ]);
+  let score;
+  let meta;
+  let timer;
+  try {
+    [score, meta] = await Promise.race([
+      Promise.all([
+        redis.zscore(LAST_SEEN_KEY, riderId),
+        redis.hgetall(getMetaKey(riderId)),
+      ]),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis getRiderLocation timed out')), 1000);
+        if (timer.unref) timer.unref();
+      }),
+    ]);
+  } catch (_err) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   if (!score) {
     return null;

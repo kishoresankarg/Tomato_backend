@@ -83,15 +83,24 @@ async function scheduleOfferTimeout(offerId, orderId, timeoutMs = config.OFFER_T
 }
 
 async function cancelOfferTimeout(offerId) {
+  let timer;
   try {
     const queue = getTimeoutQueue();
-    const job = await queue.getJob(`timeout-${offerId}`);
+    const job = await Promise.race([
+      queue.getJob(`timeout-${offerId}`),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('cancelOfferTimeout timed out')), 1000);
+        if (timer.unref) timer.unref();
+      }),
+    ]);
     if (job) {
       await job.remove();
     }
   } catch (err) {
     // Non-fatal: timeout worker re-checks DB state atomically anyway
     logger.warn('Could not remove offer timeout job', { offerId, error: err.message });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
